@@ -113,6 +113,9 @@ Takes the same options as `image`.
 
 ### Grid
 
+`instructions` is required and must not be empty. Options: `rows`, `cols`,
+`language`.
+
 ```php
 use SkipCap\SkipCap;
 
@@ -414,8 +417,12 @@ SkipCapException
 - "Still being solved" is never an error.
 - The code is in `errorCode` because `getCode()` of a PHP exception is an
   integer.
-- Wrong arguments, such as two image sources or a deadline that is not a
-  finite number, throw `InvalidArgumentException` before any request.
+- Wrong arguments, such as two image sources, missing or empty `instructions`
+  on a grid task, an invalid `baseUrl` (must be `http` or `https` with a host),
+  or a deadline that is not a finite number, throw `InvalidArgumentException`
+  before any request.
+- Missing or empty `apiKey` (when `SKIPCAP_API_KEY` is not set or `''` is
+  passed explicitly) throws `SkipCapException` in `new SkipCap()`.
 
 Compare codes with the constants of `SkipCap\ErrorCode`. A code that this
 version does not know yet still comes through as a plain string.

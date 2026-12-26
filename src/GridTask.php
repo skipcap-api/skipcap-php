@@ -11,6 +11,7 @@ use SkipCap\Internal\Body;
  *
  * The answer lists the tiles, such as `click:1/4/7`, or is `click:none`. Give
  * the image as exactly one of `$image`, `$imagePath` or `$imageBase64`.
+ * `$instructions` is required and must not be empty.
  */
 final readonly class GridTask implements Task
 {
@@ -24,6 +25,9 @@ final readonly class GridTask implements Task
         public ?string $language = null,
     ) {
         Body::checkOneImage($image, $imagePath, $imageBase64);
+        if ($instructions === null || trim($instructions) === '') {
+            throw new \InvalidArgumentException('instructions must not be empty');
+        }
     }
 
     public function body(): array

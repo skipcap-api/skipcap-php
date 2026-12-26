@@ -1,10 +1,25 @@
 # Changelog
 
+## 0.1.1
+
+Contract alignment and reliability fixes.
+
+- Require a non-empty `$instructions` string on `GridTask` / `grid()` to match
+  the API requirement while preserving positional parameter order.
+- Raise `DeadlineExceededException` when a request fails or returns 5xx past
+  the deadline with `idempotency: false`.
+- Validate `baseUrl` in `SkipCap::__construct`, redact embedded `user:pass@`
+  in `Http::__debugInfo()`, and stop `new SkipCap('')` from falling back to
+  `SKIPCAP_API_KEY`.
+- Wrap invalid UTF-8 `\JsonException` errors cleanly and align `page_data=""`,
+  `client_page_failure*` billing reasons, and HTTP 504 handling without
+  `task_id`.
+
 ## 0.1.0
 
 First release.
 
-- Breaking against the earlier drafts: `taskProxy` is a `TaskProxy` (type,
+- `taskProxy` is a `TaskProxy` (type,
   host, port, login, password) and no longer a string. `recaptchaV2` and
   `turnstile` take it; `recaptchaV3` has no proxy. A wrong type, a port
   outside 1–65535 or a login without a password throws

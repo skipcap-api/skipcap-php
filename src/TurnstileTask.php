@@ -35,7 +35,7 @@ final readonly class TurnstileTask implements Task
             [
                 'action' => $this->action,
                 'data' => $this->data,
-                'page_data' => $this->pageData,
+                'page_data' => $this->pageData !== null && $this->pageData !== '' ? $this->pageData : null,
                 'user_agent' => $this->userAgent,
                 'proxy' => $this->taskProxy?->body(),
             ],
@@ -48,7 +48,7 @@ final readonly class TurnstileTask implements Task
         return [
             'siteKey' => $this->siteKey,
             'pageUrl' => $this->pageUrl,
-            'challengePage' => $this->pageData !== null,
+            'challengePage' => $this->pageData !== null && $this->pageData !== '',
             'taskProxy' => $this->taskProxy,
         ];
     }

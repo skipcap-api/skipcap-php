@@ -147,6 +147,12 @@ final class Retry
         return is_string($taskId) && $taskId !== '' ? $taskId : null;
     }
 
+    /** Any outcome that is a temporary failure, whether or not this request may be retried. */
+    public static function temporary(Reply|Failure $outcome): bool
+    {
+        return $outcome instanceof Failure || self::transient($outcome->status, Errors::code($outcome)[0]);
+    }
+
     // Any 5xx and any 429, with a code or without, except quota_exceeded.
     private static function transient(int $status, ?string $code): bool
     {

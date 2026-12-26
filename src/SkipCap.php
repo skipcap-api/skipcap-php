@@ -24,7 +24,7 @@ use SkipCap\Internal\SystemClock;
  */
 final class SkipCap
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.1.1';
     public const DEFAULT_BASE_URL = 'https://api.skipcap.io';
 
     private readonly Flow $flow;
@@ -58,19 +58,20 @@ final class SkipCap
         float $httpTimeout = 75.0,
     ) {
         $apiKey = self::option($apiKey, 'SKIPCAP_API_KEY');
-        if ($apiKey === null) {
+        if ($apiKey === null || $apiKey === '') {
             throw new SkipCapException('no API key: pass apiKey or set SKIPCAP_API_KEY');
         }
         if ($attempts < 1) {
             throw new \InvalidArgumentException('attempts must be at least 1');
         }
         Duration::check($httpTimeout, 'httpTimeout', min: 10.0);
+        $resolvedBaseUrl = self::checkBaseUrl(self::option($baseUrl, 'SKIPCAP_BASE_URL') ?? self::DEFAULT_BASE_URL);
         $http = new Http(
             $httpClient ?? Psr18ClientDiscovery::find(),
             $requestFactory ?? Psr17FactoryDiscovery::findRequestFactory(),
             $streamFactory ?? Psr17FactoryDiscovery::findStreamFactory(),
             $apiKey,
-            rtrim(self::option($baseUrl, 'SKIPCAP_BASE_URL') ?? self::DEFAULT_BASE_URL, '/'),
+            $resolvedBaseUrl,
             'skipcap-php/' . self::VERSION,
             $clock ?? new SystemClock(),
         );
@@ -251,9 +252,21 @@ final class SkipCap
         return [];
     }
 
+    private static function checkBaseUrl(string $baseUrl): string
+    {
+        $parts = parse_url($baseUrl);
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $host = is_array($parts) ? ($parts['host'] ?? '') : '';
+        if ($parts === false || !in_array($scheme, ['http', 'https'], true) || $host === '' || preg_match('/[\s\x00-\x1F\x7F]/', $baseUrl) === 1) {
+            throw new \InvalidArgumentException('baseUrl must be a valid http or https URL');
+        }
+
+        return rtrim($baseUrl, '/');
+    }
+
     private static function option(?string $value, string $variable): ?string
     {
-        if ($value !== null && $value !== '') {
+        if ($value !== null) {
             return $value;
         }
         $fromEnvironment = getenv($variable);

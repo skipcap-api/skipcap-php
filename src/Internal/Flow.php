@@ -40,7 +40,7 @@ final class Flow
         }
         // A new task needs a new key, a key given by the caller is never
         // replaced, and the parameters of a challenge page are good for one try.
-        if ($idempotencyKey !== null || ($task instanceof TurnstileTask && $task->pageData !== null)) {
+        if ($idempotencyKey !== null || ($task instanceof TurnstileTask && $task->pageData !== null && $task->pageData !== '')) {
             $attempts = 1;
         }
         // Reading the image file counts towards the deadline: it started above.

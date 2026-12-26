@@ -52,10 +52,10 @@ final class Http
             } else {
                 $error = Errors::connection($request, $outcome);
             }
-            $retryable = Retry::retryable($request, $outcome, $safe);
-            if ($retryable && $deadline !== null && $this->clock->now() >= $deadline) {
+            if (Retry::temporary($outcome) && $deadline !== null && $this->clock->now() >= $deadline) {
                 throw new DeadlineExceededException($taskId, $error);
             }
+            $retryable = Retry::retryable($request, $outcome, $safe);
             $pause = $retry < Retry::MAX_RETRIES && $retryable && !Retry::balanceLimited($request, $outcome)
                 ? Retry::pause($outcome, $retry) : null;
             $this->pauseOrThrow($error, $pause, $deadline, $taskId);
@@ -77,7 +77,12 @@ final class Http
             $message = $message->withHeader('Idempotency-Key', $request->idempotencyKey);
         }
         if ($request->body !== null) {
-            $json = json_encode($request->body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            try {
+                $json = json_encode($request->body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            } catch (\JsonException $error) {
+                // Do not attach the JsonException as previous: its trace holds $request->body.
+                throw new \InvalidArgumentException('request body cannot be encoded as JSON: ' . $error->getMessage());
+            }
             $message = $message->withHeader('Content-Type', 'application/json')
                 ->withBody($this->streams->createStream($json));
         }
@@ -145,7 +150,21 @@ final class Http
     /** @return array<string, mixed> */
     public function __debugInfo(): array
     {
-        return ['baseUrl' => $this->baseUrl];
+        return ['baseUrl' => self::redactedBaseUrl($this->baseUrl)];
+    }
+
+    private static function redactedBaseUrl(string $baseUrl): string
+    {
+        $parts = parse_url($baseUrl);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+            return $baseUrl;
+        }
+        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+        $path = $parts['path'] ?? '';
+        $query = isset($parts['query']) ? '?' . $parts['query'] : '';
+        $fragment = isset($parts['fragment']) ? '#' . $parts['fragment'] : '';
+
+        return "{$parts['scheme']}://{$parts['host']}{$port}{$path}{$query}{$fragment}";
     }
 
     /**
@@ -169,7 +188,13 @@ final class Http
             // UTF-8 code points: every byte except the continuation bytes.
             if (strlen($secret) - preg_match_all('/[\x80-\xBF]/', $secret) >= 8) {
                 $secrets[] = $secret;
-                $secrets[] = substr(json_encode($secret, JSON_THROW_ON_ERROR), 1, -1);
+                foreach ([0, JSON_HEX_TAG | JSON_HEX_AMP, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE] as $flags) {
+                    try {
+                        $encoded = json_encode($secret, JSON_THROW_ON_ERROR | $flags);
+                        $secrets[] = substr($encoded, 1, -1);
+                    } catch (\JsonException) {
+                    }
+                }
             }
         }
 
