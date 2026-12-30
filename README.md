@@ -2,7 +2,7 @@
 
 The official PHP client for the [SkipCap](https://skipcap.io) CAPTCHA solving
 API: image and text CAPTCHAs, grids, reCAPTCHA v2 and v3 (including
-Enterprise), Cloudflare Turnstile and AWS WAF, in one call each.
+Enterprise), Cloudflare Turnstile, AWS WAF and hCaptcha, in one call each.
 
 - One method call per CAPTCHA. You get the answer as soon as it is ready,
   without writing a polling loop.
@@ -59,7 +59,8 @@ Every method returns a `SkipCap\Solution`:
 | `taskId` | ID of the task, for `report()` and support |
 | `answer` | the text, the grid tiles or the token |
 | `solveTimeMs` | how long solving took, when known |
-| `userAgent` | Turnstile and AWS WAF: the User-Agent to send the token with |
+| `userAgent` | Turnstile, AWS WAF and hCaptcha: the User-Agent to send the token with |
+| `respKey` | hCaptcha Enterprise: the response key returned alongside the token, or `null` |
 | `requestId` | ID of the API response; quote it when you contact support |
 | `metadata` | every other detail the API returned |
 | `billing` | whether the task was charged: a `SkipCap\Billing` with `charged` and `reason`; `null` when the API did not say |
@@ -262,6 +263,42 @@ $token = $solution->answer;
 $userAgent = $solution->userAgent;
 ```
 
+### hCaptcha
+
+`siteKey` (the widget UUID) and `websiteUrl` are required. `taskProxy` is
+optional: without it the token is obtained directly; pass it for a specific IP
+(which is recommended for Enterprise `rqdata` tasks). `isInvisible` marks an
+invisible widget. Pass an `HCaptchaEnterprisePayload` as `enterprisePayload` to
+enable Enterprise mode, with an optional `rqdata` string. `domain` (up to 253
+bytes), `userAgent` (up to 512 bytes, applied when obtaining the token) and
+`fallbackToActualUa` (default `true`) are optional. The effective User-Agent is
+returned in `$solution->userAgent`, and an Enterprise response key, when
+returned, in `$solution->respKey`. Hash fragments in `websiteUrl` are ignored
+by the API.
+
+```php
+use SkipCap\HCaptchaEnterprisePayload;
+use SkipCap\HCaptchaTask;
+use SkipCap\SkipCap;
+use SkipCap\TaskProxy;
+
+$client = new SkipCap();
+$task = new HCaptchaTask(
+    siteKey: '10000000-ffff-ffff-ffff-000000000001',
+    websiteUrl: 'https://example.com/register',
+    taskProxy: new TaskProxy('http', '203.0.113.7', 8080, login: 'user', password: 'pass'),
+    isInvisible: false,
+    enterprisePayload: new HCaptchaEnterprisePayload(rqdata: 'rqdata-value'),
+    domain: 'hcaptcha.com',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...',
+    fallbackToActualUa: true,
+);
+$solution = $client->hcaptcha($task);
+$token = $solution->answer; // send it in the h-captcha-response field
+$userAgent = $solution->userAgent;
+$respKey = $solution->respKey;
+```
+
 ### Any task with `solve()`
 
 The methods above build a task and call `solve()`. You can build the task
@@ -280,8 +317,9 @@ $solution = $client->solve($task);
 ```
 
 The task classes are `ImageTask`, `TextTask`, `GridTask`, `RecaptchaV2Task`,
-`RecaptchaV3Task`, `TurnstileTask` and `AwsWafTask`, with the same arguments
-as the methods (except `awsWaf()`, which takes an `AwsWafTask`).
+`RecaptchaV3Task`, `TurnstileTask`, `AwsWafTask` and `HCaptchaTask`, with the
+same arguments as the methods (except `awsWaf()` and `hcaptcha()`, which take
+their task class).
 
 ## How waiting works
 
@@ -291,7 +329,7 @@ waiting for the same task, and returns as soon as the answer is ready. It never
 sends a second task while waiting.
 
 The wait ends with the deadline of the call: 70 seconds for `image`, `text` and
-`grid`, 300 seconds for reCAPTCHA, Turnstile and AWS WAF. Then
+`grid`, 300 seconds for reCAPTCHA, Turnstile, AWS WAF and hCaptcha. Then
 `DeadlineExceededException` is thrown. Set your own with `deadline:` on any
 call:
 
@@ -569,7 +607,7 @@ already in flight ends with the timeout of your HTTP client.
 | `Deadlines` argument | Default | Covers |
 |---|---|---|
 | `quick` | 70 | `solve()` of `image`, `text` and `grid` |
-| `token` | 300 | `solve()` of reCAPTCHA, Turnstile and AWS WAF, and `wait()` without `interval` |
+| `token` | 300 | `solve()` of reCAPTCHA, Turnstile, AWS WAF and hCaptcha, and `wait()` without `interval` |
 | `poll` | 180 | `wait()` with `interval` |
 
 Change them for one client with `new Deadlines(...)`, or for one call with

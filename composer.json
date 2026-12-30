@@ -1,9 +1,9 @@
 {
     "name": "skipcap/skipcap",
-    "description": "PHP client for the SkipCap CAPTCHA solving API: image, text, grid, reCAPTCHA v2/v3, Cloudflare Turnstile and AWS WAF.",
+    "description": "PHP client for the SkipCap CAPTCHA solving API: image, text, grid, reCAPTCHA v2/v3, Cloudflare Turnstile, AWS WAF and hCaptcha.",
     "type": "library",
     "license": "MIT",
-    "keywords": ["skipcap", "captcha", "recaptcha", "turnstile", "aws-waf", "psr-18"],
+    "keywords": ["skipcap", "captcha", "recaptcha", "turnstile", "aws-waf", "hcaptcha", "psr-18"],
     "homepage": "https://skipcap.io",
     "support": {
         "source": "https://github.com/skipcap-api/skipcap-php",

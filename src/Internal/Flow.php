@@ -289,6 +289,7 @@ final class Flow
         if ($status === 'completed' && is_string($answer)) {
             $solveTime = $metadata['solve_time_ms'] ?? null;
             $userAgent = $metadata['user_agent'] ?? null;
+            $respKey = $metadata['resp_key'] ?? null;
 
             return [$taskId, new Solution(
                 $taskId,
@@ -298,6 +299,7 @@ final class Flow
                 $reply->requestId,
                 $metadata,
                 self::billing($body['billing'] ?? null),
+                is_string($respKey) ? $respKey : null,
             )];
         }
         $error = Errors::fields($body['error'] ?? null);

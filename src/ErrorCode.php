@@ -74,6 +74,7 @@ final class ErrorCode
     public const RECAPTCHA_NOT_CONFIGURED = 'recaptcha_not_configured';
     public const TURNSTILE_NOT_CONFIGURED = 'turnstile_not_configured';
     public const AWS_WAF_NOT_CONFIGURED = 'aws_waf_not_configured';
+    public const HCAPTCHA_NOT_CONFIGURED = 'hcaptcha_not_configured';
     public const ERROR_NO_SLOT_AVAILABLE = 'ERROR_NO_SLOT_AVAILABLE';
     public const ERROR_INTERNAL_ERROR = 'ERROR_INTERNAL_ERROR';
 
