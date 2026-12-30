@@ -24,7 +24,7 @@ use SkipCap\Internal\SystemClock;
  */
 final class SkipCap
 {
-    public const VERSION = '0.1.1';
+    public const VERSION = '0.2.0';
     public const DEFAULT_BASE_URL = 'https://api.skipcap.io';
 
     private readonly Flow $flow;
@@ -177,6 +177,16 @@ final class SkipCap
     ): Solution {
         $task = new TurnstileTask($siteKey, $pageUrl, $action, $data, $pageData, $userAgent, $taskProxy);
 
+        return $this->solve($task, $deadline, $attempts, $idempotencyKey);
+    }
+
+    /** Get an AWS WAF token. See {@see AwsWafTask}. */
+    public function awsWaf(
+        #[\SensitiveParameter] AwsWafTask $task,
+        ?float $deadline = null,
+        ?int $attempts = null,
+        ?string $idempotencyKey = null,
+    ): Solution {
         return $this->solve($task, $deadline, $attempts, $idempotencyKey);
     }
 

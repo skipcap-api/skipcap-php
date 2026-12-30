@@ -14,6 +14,8 @@ final readonly class Reply
         public ?string $requestId = null,
         /** @var list<string> values replaced with "[redacted]" in what an exception keeps */
         #[\SensitiveParameter] public array $secrets = [],
+        /** @var list<string> exact non-empty credential values redacted under JSON credential keys regardless of length */
+        #[\SensitiveParameter] public array $exactFieldSecrets = [],
     ) {
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SkipCap\Internal;
 
+use SkipCap\AwsWafTask;
 use SkipCap\Balance;
 use SkipCap\Billing;
 use SkipCap\Deadlines;
@@ -39,8 +40,12 @@ final class Flow
             throw new \InvalidArgumentException('attempts must be at least 1');
         }
         // A new task needs a new key, a key given by the caller is never
-        // replaced, and the parameters of a challenge page are good for one try.
-        if ($idempotencyKey !== null || ($task instanceof TurnstileTask && $task->pageData !== null && $task->pageData !== '')) {
+        // replaced, and challenge parameters are good for one try.
+        if (
+            $idempotencyKey !== null
+            || ($task instanceof TurnstileTask && $task->pageData !== null && $task->pageData !== '')
+            || ($task instanceof AwsWafTask && $task->hasChallengeParams())
+        ) {
             $attempts = 1;
         }
         // Reading the image file counts towards the deadline: it started above.

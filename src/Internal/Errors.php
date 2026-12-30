@@ -21,6 +21,14 @@ final class Errors
 {
     public const UNEXPECTED = 'unexpected response';
     private const REDACTED = '[redacted]';
+    private const SENSITIVE_CREDENTIAL_FIELDS = [
+        'password' => true,
+        'proxy_password' => true,
+        'proxypassword' => true,
+        'login' => true,
+        'proxy_login' => true,
+        'proxylogin' => true,
+    ];
 
     public static function decode(string $content): mixed
     {
@@ -85,11 +93,13 @@ final class Errors
             $message = self::UNEXPECTED;
         }
         // Only the copy kept for display is redacted; the code and task_id come as sent.
-        $shown = str_replace($reply->secrets, self::REDACTED, $reply->content);
-        $body = self::decode($shown);
-        $taskId = self::fields(self::decode($reply->content))['task_id'] ?? null;
-        if (is_array($body) && $taskId !== null) {
-            $body['task_id'] = $taskId;
+        $decoded = self::decode($reply->content);
+        if (is_array($decoded)) {
+            $body = self::redactArray($decoded, $reply->secrets, $reply->exactFieldSecrets);
+            $shown = $reply->content;
+        } else {
+            $body = null;
+            $shown = str_replace($reply->secrets, self::REDACTED, $reply->content);
         }
         $serverMessage = str_replace($reply->secrets, self::REDACTED, $serverMessage);
 
@@ -103,13 +113,45 @@ final class Errors
         );
     }
 
+    /**
+     * Redacts values inside a decoded JSON structure without mutating object
+     * keys (so a login like "password" never masks the key name before short
+     * credential values are checked).
+     *
+     * @param array<int|string, mixed> $value
+     * @param list<string> $secrets
+     * @param list<string> $exactFieldSecrets
+     * @return array<int|string, mixed>
+     */
+    private static function redactArray(array $value, array $secrets, array $exactFieldSecrets): array
+    {
+        foreach ($value as $key => $item) {
+            if ($key === 'task_id') {
+                continue;
+            }
+            if (is_string($key) && isset(self::SENSITIVE_CREDENTIAL_FIELDS[strtolower($key)]) && is_string($item) && in_array($item, $exactFieldSecrets, true)) {
+                $value[$key] = self::REDACTED;
+                continue;
+            }
+            if (is_string($item)) {
+                $value[$key] = $secrets !== [] ? str_replace($secrets, self::REDACTED, $item) : $item;
+                continue;
+            }
+            if (is_array($item)) {
+                $value[$key] = self::redactArray($item, $secrets, $exactFieldSecrets);
+            }
+        }
+
+        return $value;
+    }
+
     /** A 2xx answer of a shape the SDK does not know; its answer is not kept. */
     public static function unexpected(#[\SensitiveParameter] Reply $reply): ApiException
     {
         $body = self::decode($reply->content);
         if (is_array($body)) {
             unset($body['answer']);
-            $reply = new Reply($reply->status, json_encode($body, JSON_THROW_ON_ERROR), $reply->retryAfter, $reply->requestId, $reply->secrets);
+            $reply = new Reply($reply->status, json_encode($body, JSON_THROW_ON_ERROR), $reply->retryAfter, $reply->requestId, $reply->secrets, $reply->exactFieldSecrets);
         }
 
         return self::api($reply, self::UNEXPECTED);

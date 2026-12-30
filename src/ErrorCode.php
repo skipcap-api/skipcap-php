@@ -37,6 +37,7 @@ final class ErrorCode
     public const MISSING_TURNSTILE_PARAMS = 'missing_turnstile_params';
     public const INVALID_TURNSTILE_PARAMS = 'invalid_turnstile_params';
     public const FORBIDDEN_TURNSTILE_DESTINATION = 'forbidden_turnstile_destination';
+    public const INVALID_PARAMS = 'invalid_params';
     public const INVALID_PROXY = 'invalid_proxy';
     public const MISSING_TASK_ID = 'missing_task_id';
     public const INVALID_WAIT = 'invalid_wait';
@@ -72,6 +73,7 @@ final class ErrorCode
     public const SOLVER_NOT_CONFIGURED = 'solver_not_configured';
     public const RECAPTCHA_NOT_CONFIGURED = 'recaptcha_not_configured';
     public const TURNSTILE_NOT_CONFIGURED = 'turnstile_not_configured';
+    public const AWS_WAF_NOT_CONFIGURED = 'aws_waf_not_configured';
     public const ERROR_NO_SLOT_AVAILABLE = 'ERROR_NO_SLOT_AVAILABLE';
     public const ERROR_INTERNAL_ERROR = 'ERROR_INTERNAL_ERROR';
 

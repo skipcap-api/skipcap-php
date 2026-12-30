@@ -2,7 +2,7 @@
 
 The official PHP client for the [SkipCap](https://skipcap.io) CAPTCHA solving
 API: image and text CAPTCHAs, grids, reCAPTCHA v2 and v3 (including
-Enterprise) and Cloudflare Turnstile, in one call each.
+Enterprise), Cloudflare Turnstile and AWS WAF, in one call each.
 
 - One method call per CAPTCHA. You get the answer as soon as it is ready,
   without writing a polling loop.
@@ -59,7 +59,7 @@ Every method returns a `SkipCap\Solution`:
 | `taskId` | ID of the task, for `report()` and support |
 | `answer` | the text, the grid tiles or the token |
 | `solveTimeMs` | how long solving took, when known |
-| `userAgent` | Turnstile: the User-Agent to send the token with |
+| `userAgent` | Turnstile and AWS WAF: the User-Agent to send the token with |
 | `requestId` | ID of the API response; quote it when you contact support |
 | `metadata` | every other detail the API returned |
 | `billing` | whether the task was charged: a `SkipCap\Billing` with `charged` and `reason`; `null` when the API did not say |
@@ -168,8 +168,7 @@ take as an `int` and a proxy given as a string throw `TypeError`, both before
 any request. The API refuses a proxy it
 cannot use with `InvalidRequestException` code `ErrorCode::INVALID_PROXY`; if
 the proxy does not work for the task, the task fails with
-`TaskFailedException` code `ErrorCode::PROXY_UNREACHABLE` and the SDK does not resubmit it. Such a task is free while both limits hold: up to 5 times
-per proxy (its host and port) and up to 20 times per account in 24 hours; `$error->billing` says whether it was charged. `taskProxy` is a parameter of the task, not the proxy of
+`TaskFailedException` code `ErrorCode::PROXY_UNREACHABLE` and the SDK does not resubmit it. Check `$error->billing` (`charged` and `reason`) to see whether the failed task was charged. `taskProxy` is a parameter of the task, not the proxy of
 your own connection to the API; that one is set on your HTTP client (see
 [Configuration](#configuration)).
 
@@ -197,7 +196,7 @@ use SkipCap\SkipCap;
 
 $client = new SkipCap();
 $solution = $client->turnstile(
-    siteKey: '0x4AAAAAAAC3DHQFLr1GavRN',
+    siteKey: '1x00000000000000000000AA',
     pageUrl: 'https://example.com/signup',
 );
 $token = $solution->answer; // send it in the cf-turnstile-response field
@@ -230,6 +229,39 @@ $token = $solution->answer;
 `taskProxy` is your proxy, the same `TaskProxy` as for
 [reCAPTCHA v2](#recaptcha-v2).
 
+### AWS WAF
+
+`websiteUrl` and `taskProxy` are required. Leave `key`, `iv` and `context`
+empty to request a token for the URL only, or pass all three together for a
+challenge response (partial sets throw `InvalidArgumentException` before any
+request). `challengeScript`, `captchaScript` and `userAgent` are optional.
+Unlike Turnstile, `userAgent` is applied when obtaining the token; the
+effective User-Agent is returned in `$solution->userAgent`. Challenge
+parameters (`key`, `iv`, `context`) are valid once, so a failed task that
+includes them is never retried as a new task (transport retries for the initial
+request reuse the same `Idempotency-Key` so at most one task is created).
+
+```php
+use SkipCap\AwsWafTask;
+use SkipCap\SkipCap;
+use SkipCap\TaskProxy;
+
+$client = new SkipCap();
+$task = new AwsWafTask(
+    websiteUrl: 'https://example.com/',
+    taskProxy: new TaskProxy('http', '203.0.113.7', 8080, login: 'user', password: 'pass'),
+    key: 'challenge-key',
+    iv: 'challenge-iv',
+    context: 'challenge-context',
+    challengeScript: 'https://example.com/challenge.js',
+    captchaScript: 'https://example.com/captcha.js',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...',
+);
+$solution = $client->awsWaf($task);
+$token = $solution->answer;
+$userAgent = $solution->userAgent;
+```
+
 ### Any task with `solve()`
 
 The methods above build a task and call `solve()`. You can build the task
@@ -248,7 +280,8 @@ $solution = $client->solve($task);
 ```
 
 The task classes are `ImageTask`, `TextTask`, `GridTask`, `RecaptchaV2Task`,
-`RecaptchaV3Task` and `TurnstileTask`, with the same arguments as the methods.
+`RecaptchaV3Task`, `TurnstileTask` and `AwsWafTask`, with the same arguments
+as the methods (except `awsWaf()`, which takes an `AwsWafTask`).
 
 ## How waiting works
 
@@ -258,7 +291,7 @@ waiting for the same task, and returns as soon as the answer is ready. It never
 sends a second task while waiting.
 
 The wait ends with the deadline of the call: 70 seconds for `image`, `text` and
-`grid`, 300 seconds for reCAPTCHA and Turnstile. Then
+`grid`, 300 seconds for reCAPTCHA, Turnstile and AWS WAF. Then
 `DeadlineExceededException` is thrown. Set your own with `deadline:` on any
 call:
 
@@ -293,7 +326,7 @@ use SkipCap\TurnstileTask;
 
 $client = new SkipCap();
 $taskId = $client->submit(new TurnstileTask(
-    siteKey: '0x4AAAAAAAC3DHQFLr1GavRN',
+    siteKey: '1x00000000000000000000AA',
     pageUrl: 'https://example.com/signup',
 ));
 // ... other work ...
@@ -536,7 +569,7 @@ already in flight ends with the timeout of your HTTP client.
 | `Deadlines` argument | Default | Covers |
 |---|---|---|
 | `quick` | 70 | `solve()` of `image`, `text` and `grid` |
-| `token` | 300 | `solve()` of reCAPTCHA and Turnstile, and `wait()` without `interval` |
+| `token` | 300 | `solve()` of reCAPTCHA, Turnstile and AWS WAF, and `wait()` without `interval` |
 | `poll` | 180 | `wait()` with `interval` |
 
 Change them for one client with `new Deadlines(...)`, or for one call with

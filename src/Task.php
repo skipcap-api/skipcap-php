@@ -6,7 +6,7 @@ namespace SkipCap;
 
 /**
  * A task for `solve()` and `submit()`: one of ImageTask, TextTask, GridTask,
- * RecaptchaV2Task, RecaptchaV3Task and TurnstileTask.
+ * RecaptchaV2Task, RecaptchaV3Task, TurnstileTask and AwsWafTask.
  */
 interface Task
 {

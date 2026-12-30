@@ -122,6 +122,7 @@ final class Http
             $header('Retry-After'),
             $header('X-Request-ID'),
             $this->secrets($request),
+            $this->exactFieldSecrets($request),
         );
     }
 
@@ -199,6 +200,27 @@ final class Http
         }
 
         return array_values(array_unique($secrets));
+    }
+
+    /**
+     * Non-empty proxy credentials and API key of any length, redacted when
+     * echoed under explicit JSON credential fields (`password`, `login`, etc.).
+     *
+     * @return list<string>
+     */
+    private function exactFieldSecrets(#[\SensitiveParameter] Request $request): array
+    {
+        $proxy = Errors::fields(Errors::fields($request->body['options'] ?? null)['proxy'] ?? null);
+        $login = is_string($proxy['login'] ?? null) ? $proxy['login'] : '';
+        $password = is_string($proxy['password'] ?? null) ? $proxy['password'] : '';
+        $values = [];
+        foreach ([$this->apiKey, $password, $login] as $value) {
+            if ($value !== '') {
+                $values[] = $value;
+            }
+        }
+
+        return array_values(array_unique($values));
     }
 
     // PSR-18 has no exception type for a timeout; the HTTP clients name it in
