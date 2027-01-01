@@ -27,6 +27,8 @@ final class Retry
         ErrorCode::ERROR_TURNSTILE_TIMEOUT,
         ErrorCode::ERROR_INTERNAL_ERROR,
         ErrorCode::ERROR_NO_SLOT_AVAILABLE,
+        ErrorCode::RUNTIME_FAILED,
+        ErrorCode::SOLVER_DEADLINE_EXCEEDED,
     ];
 
     // No task was created, so these are safe to retry even without a key.

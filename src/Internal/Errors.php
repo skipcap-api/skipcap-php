@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SkipCap\Internal;
 
+use SkipCap\AkamaiFailure;
 use SkipCap\ErrorCode;
 use SkipCap\Exception\ApiException;
 use SkipCap\Exception\AuthenticationException;
@@ -97,19 +98,63 @@ final class Errors
         if (is_array($decoded)) {
             $body = self::redactArray($decoded, $reply->secrets, $reply->exactFieldSecrets);
             $shown = $reply->content;
+            $error = self::fields($body['error'] ?? null);
         } else {
             $body = null;
-            $shown = str_replace($reply->secrets, self::REDACTED, $reply->content);
+            $shown = self::redactText($reply->content, $reply->secrets);
+            $error = [];
         }
-        $serverMessage = str_replace($reply->secrets, self::REDACTED, $serverMessage);
+        $serverMessage = self::redactText($serverMessage, $reply->secrets);
+        $safeCode = $code !== null ? self::redactText($code, $reply->secrets) : null;
+        $safeRequestId = $reply->requestId !== null ? self::redactText($reply->requestId, $reply->secrets) : null;
 
         return new $class(
             $message ?? ($serverMessage !== '' ? $serverMessage : 'the API returned an error'),
             $status,
-            $code,
-            $reply->requestId,
+            $safeCode,
+            $safeRequestId,
             $body ?? $shown,
             Retry::retryAfter($reply),
+            self::akamaiFailure($error['akamai_failure'] ?? null, $reply->secrets),
+        );
+    }
+
+    /** @param list<string> $secrets */
+    public static function redactText(string $value, array $secrets): string
+    {
+        if ($secrets === []) {
+            return $value;
+        }
+
+        return str_replace(self::sortSecretsDesc($secrets), self::REDACTED, $value);
+    }
+
+    /**
+     * @param list<string> $secrets
+     * @return list<string>
+     */
+    private static function sortSecretsDesc(array $secrets): array
+    {
+        usort($secrets, static fn (string $a, string $b): int => strlen($b) <=> strlen($a) ?: strcmp($a, $b));
+
+        return $secrets;
+    }
+
+    /** @param list<string> $secrets */
+    public static function akamaiFailure(mixed $value, array $secrets = []): ?AkamaiFailure
+    {
+        $fields = self::fields($value);
+        $code = $fields['code'] ?? null;
+        $disposition = $fields['disposition'] ?? null;
+        $retryable = $fields['retryable'] ?? null;
+        if (!is_string($code) || !is_string($disposition) || !is_bool($retryable)) {
+            return null;
+        }
+
+        return new AkamaiFailure(
+            self::redactText($code, $secrets),
+            self::redactText($disposition, $secrets),
+            $retryable,
         );
     }
 
@@ -123,7 +168,18 @@ final class Errors
      * @param list<string> $exactFieldSecrets
      * @return array<int|string, mixed>
      */
-    private static function redactArray(array $value, array $secrets, array $exactFieldSecrets): array
+    public static function redactArray(array $value, array $secrets, array $exactFieldSecrets = []): array
+    {
+        return self::redactArrayOrdered($value, self::sortSecretsDesc($secrets), $exactFieldSecrets);
+    }
+
+    /**
+     * @param array<int|string, mixed> $value
+     * @param list<string> $orderedSecrets
+     * @param list<string> $exactFieldSecrets
+     * @return array<int|string, mixed>
+     */
+    private static function redactArrayOrdered(array $value, array $orderedSecrets, array $exactFieldSecrets): array
     {
         foreach ($value as $key => $item) {
             if ($key === 'task_id') {
@@ -134,11 +190,11 @@ final class Errors
                 continue;
             }
             if (is_string($item)) {
-                $value[$key] = $secrets !== [] ? str_replace($secrets, self::REDACTED, $item) : $item;
+                $value[$key] = $orderedSecrets !== [] ? str_replace($orderedSecrets, self::REDACTED, $item) : $item;
                 continue;
             }
             if (is_array($item)) {
-                $value[$key] = self::redactArray($item, $secrets, $exactFieldSecrets);
+                $value[$key] = self::redactArrayOrdered($item, $orderedSecrets, $exactFieldSecrets);
             }
         }
 

@@ -2,7 +2,7 @@
 
 The official PHP client for the [SkipCap](https://skipcap.io) CAPTCHA solving
 API: image and text CAPTCHAs, grids, reCAPTCHA v2 and v3 (including
-Enterprise), Cloudflare Turnstile, AWS WAF and hCaptcha, in one call each.
+Enterprise), Cloudflare Turnstile, AWS WAF, hCaptcha and Akamai Web, in one call each.
 
 - One method call per CAPTCHA. You get the answer as soon as it is ready,
   without writing a polling loop.
@@ -299,6 +299,33 @@ $userAgent = $solution->userAgent;
 $respKey = $solution->respKey;
 ```
 
+### Akamai Web
+
+Pass `AkamaiMaterial` and `pageUrl` (`pageUrl` is optional for `sec_cpt`). When
+`$material->context` or `$material->secCptChallenge` is set, a failed task is
+not sent again automatically.
+
+```php
+use SkipCap\AkamaiMaterial;
+use SkipCap\AkamaiWebTask;
+use SkipCap\SkipCap;
+
+$client = new SkipCap();
+$task = new AkamaiWebTask(
+    material: new AkamaiMaterial(
+        family: 'sensor_v3',
+        profile: 'mac154',
+        scriptUrl: 'https://example.com/sensor.js',
+        script: 'window._example = 1;',
+    ),
+    pageUrl: 'https://example.com/',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36',
+    acceptLanguage: 'en-US,en;q=0.9',
+);
+$solution = $client->akamaiWeb($task);
+$payload = $solution->answer;
+```
+
 ### Any task with `solve()`
 
 The methods above build a task and call `solve()`. You can build the task
@@ -317,8 +344,8 @@ $solution = $client->solve($task);
 ```
 
 The task classes are `ImageTask`, `TextTask`, `GridTask`, `RecaptchaV2Task`,
-`RecaptchaV3Task`, `TurnstileTask`, `AwsWafTask` and `HCaptchaTask`, with the
-same arguments as the methods (except `awsWaf()` and `hcaptcha()`, which take
+`RecaptchaV3Task`, `TurnstileTask`, `AwsWafTask`, `HCaptchaTask` and `AkamaiWebTask`, with the
+same arguments as the methods (except `awsWaf()`, `hcaptcha()` and `akamaiWeb()`, which take
 their task class).
 
 ## How waiting works
@@ -329,7 +356,7 @@ waiting for the same task, and returns as soon as the answer is ready. It never
 sends a second task while waiting.
 
 The wait ends with the deadline of the call: 70 seconds for `image`, `text` and
-`grid`, 300 seconds for reCAPTCHA, Turnstile, AWS WAF and hCaptcha. Then
+`grid`, 300 seconds for reCAPTCHA, Turnstile, AWS WAF, hCaptcha and Akamai Web. Then
 `DeadlineExceededException` is thrown. Set your own with `deadline:` on any
 call:
 
@@ -563,7 +590,7 @@ $client = new SkipCap(
         'connect_timeout' => 5,
         'timeout' => 75,
         'allow_redirects' => false,
-        'proxy' => 'http://proxy.internal:3128',
+        'proxy' => 'http://proxy.example.com:3128',
     ]),
     httpTimeout: 75,                     // the timeout set on httpClient
 );
@@ -607,7 +634,7 @@ already in flight ends with the timeout of your HTTP client.
 | `Deadlines` argument | Default | Covers |
 |---|---|---|
 | `quick` | 70 | `solve()` of `image`, `text` and `grid` |
-| `token` | 300 | `solve()` of reCAPTCHA, Turnstile, AWS WAF and hCaptcha, and `wait()` without `interval` |
+| `token` | 300 | `solve()` of reCAPTCHA, Turnstile, AWS WAF, hCaptcha and Akamai Web, and `wait()` without `interval` |
 | `poll` | 180 | `wait()` with `interval` |
 
 Change them for one client with `new Deadlines(...)`, or for one call with

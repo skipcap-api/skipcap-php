@@ -16,7 +16,7 @@ final readonly class Deadlines
 {
     /**
      * @param float $quick `solve()` of image, text and grid tasks
-     * @param float $token `solve()` of reCAPTCHA, Turnstile, AWS WAF and hCaptcha tasks, and `wait()` without an interval
+     * @param float $token `solve()` of reCAPTCHA, Turnstile, AWS WAF, hCaptcha and Akamai Web tasks, and `wait()` without an interval
      * @param float $poll  `wait()` with an interval
      */
     public function __construct(

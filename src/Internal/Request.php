@@ -10,6 +10,8 @@ final readonly class Request
     /**
      * @param array<string, string>     $query
      * @param array<string, mixed>|null $body
+     * @param list<string>              $secrets
+     * @param list<string>              $exactFieldSecrets
      */
     public function __construct(
         public string $method,
@@ -17,6 +19,8 @@ final readonly class Request
         public array $query = [],
         #[\SensitiveParameter] public ?array $body = null,
         public ?string $idempotencyKey = null,
+        #[\SensitiveParameter] public array $secrets = [],
+        #[\SensitiveParameter] public array $exactFieldSecrets = [],
     ) {
     }
 

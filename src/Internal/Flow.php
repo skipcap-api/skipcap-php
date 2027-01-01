@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SkipCap\Internal;
 
+use SkipCap\AkamaiWebTask;
 use SkipCap\AwsWafTask;
 use SkipCap\Balance;
 use SkipCap\Billing;
@@ -22,6 +23,13 @@ use SkipCap\TurnstileTask;
 /** @internal What the client does for each public method. */
 final class Flow
 {
+    private const MAX_TRACKED_TASK_SECRETS = 1024;
+    private const MAX_TRACKED_TASK_SECRET_BYTES = 4 * 1024 * 1024;
+
+    /** @var array<string, array{0: list<string>, 1: list<string>}> */
+    private array $taskSecrets = [];
+    private int $taskSecretBytes = 0;
+
     public function __construct(
         private readonly Http $http,
         private readonly Deadlines $deadlines,
@@ -29,6 +37,58 @@ final class Flow
         private readonly bool $idempotency,
         private readonly float $httpTimeout,
     ) {
+    }
+
+    /** @param array{0: list<string>, 1: list<string>} $entry */
+    private static function entryBytes(#[\SensitiveParameter] array $entry): int
+    {
+        $total = 0;
+        foreach ($entry[0] as $s) {
+            $total += strlen($s);
+        }
+        foreach ($entry[1] as $s) {
+            $total += strlen($s);
+        }
+
+        return $total;
+    }
+
+    /** @param array<string, mixed> $body */
+    private function rememberTaskSecrets(string $taskId, #[\SensitiveParameter] array $body): void
+    {
+        [$secrets, $exactSecrets] = $this->http->bodySecrets($body);
+        if ($secrets === [] && $exactSecrets === []) {
+            return;
+        }
+        $entry = [$secrets, $exactSecrets];
+        $entryBytes = self::entryBytes($entry);
+        if ($entryBytes > self::MAX_TRACKED_TASK_SECRET_BYTES) {
+            return;
+        }
+        if (isset($this->taskSecrets[$taskId])) {
+            $this->taskSecretBytes -= self::entryBytes($this->taskSecrets[$taskId]);
+            unset($this->taskSecrets[$taskId]);
+        }
+        while ($this->taskSecrets !== [] && (count($this->taskSecrets) >= self::MAX_TRACKED_TASK_SECRETS || $this->taskSecretBytes + $entryBytes > self::MAX_TRACKED_TASK_SECRET_BYTES)) {
+            $oldestKey = array_key_first($this->taskSecrets);
+            $this->taskSecretBytes -= self::entryBytes($this->taskSecrets[$oldestKey]);
+            unset($this->taskSecrets[$oldestKey]);
+        }
+        $this->taskSecrets[$taskId] = $entry;
+        $this->taskSecretBytes += $entryBytes;
+    }
+
+    /** @return array{0: list<string>, 1: list<string>} */
+    private function secretsForTask(string $taskId): array
+    {
+        if (!isset($this->taskSecrets[$taskId])) {
+            return [[], []];
+        }
+        $entry = $this->taskSecrets[$taskId];
+        unset($this->taskSecrets[$taskId]);
+        $this->taskSecrets[$taskId] = $entry;
+
+        return $entry;
     }
 
     public function solve(#[\SensitiveParameter] Task $task, ?float $deadline, ?int $attempts, ?string $idempotencyKey): Solution
@@ -45,6 +105,7 @@ final class Flow
             $idempotencyKey !== null
             || ($task instanceof TurnstileTask && $task->pageData !== null && $task->pageData !== '')
             || ($task instanceof AwsWafTask && $task->hasChallengeParams())
+            || ($task instanceof AkamaiWebTask && $task->material->hasOneShotParams())
         ) {
             $attempts = 1;
         }
@@ -68,11 +129,13 @@ final class Flow
     public function submit(#[\SensitiveParameter] Task $task, ?string $idempotencyKey): string
     {
         $key = $idempotencyKey ?? $this->newKey();
-        $reply = $this->http->call(new Request('POST', '/api/submit', body: $task->body(), idempotencyKey: $key), safe: $key !== null);
+        $body = $task->body();
+        $reply = $this->http->call(new Request('POST', '/api/submit', body: $body, idempotencyKey: $key), safe: $key !== null);
         $taskId = Errors::fields(Errors::decode($reply->content))['task_id'] ?? null;
         if (!is_string($taskId) || $taskId === '') {
             throw Errors::unexpected($reply);
         }
+        $this->rememberTaskSecrets($taskId, $body);
 
         return $taskId;
     }
@@ -86,8 +149,13 @@ final class Flow
         if ($wait > 0) {
             $query['wait'] = (string) $wait;
         }
+        [$secrets, $exactSecrets] = $this->secretsForTask($taskId);
 
-        $reply = $this->http->call(new Request('GET', '/api/result', $query), safe: true, taskId: $taskId);
+        $reply = $this->http->call(
+            new Request('GET', '/api/result', $query, secrets: $secrets, exactFieldSecrets: $exactSecrets),
+            safe: true,
+            taskId: $taskId,
+        );
 
         return self::taskState($reply, $taskId)[1];
     }
@@ -107,7 +175,12 @@ final class Flow
         if ($result !== 'good' && $result !== 'bad') {
             throw new \InvalidArgumentException('result must be "good" or "bad"');
         }
-        $this->http->call(new Request('POST', '/api/report', body: ['task_id' => $taskId, 'result' => $result]), safe: true, taskId: $taskId);
+        [$secrets, $exactSecrets] = $this->secretsForTask($taskId);
+        $this->http->call(
+            new Request('POST', '/api/report', body: ['task_id' => $taskId, 'result' => $result], secrets: $secrets, exactFieldSecrets: $exactSecrets),
+            safe: true,
+            taskId: $taskId,
+        );
     }
 
     public function balance(): Balance
@@ -181,6 +254,7 @@ final class Flow
     /** @param array<string, mixed> $body */
     private function solveOnce(#[\SensitiveParameter] array $body, ?string $key, float $end): Solution
     {
+        [$secrets, $exactSecrets] = $this->http->bodySecrets($body);
         $reply = $this->http->call(
             new Request('POST', '/api/solve', body: $body, idempotencyKey: $key),
             safe: $key !== null,
@@ -188,20 +262,39 @@ final class Flow
             acceptSolveTimeout: true,
         );
         $taskId = Retry::solveTimeoutTask($reply);
-        if ($taskId === null) {
+        if ($taskId !== null) {
+            $this->rememberTaskSecrets($taskId, $body);
+        } else {
+            $fields = Errors::fields(Errors::decode($reply->content));
+            if (is_string($fields['task_id'] ?? null) && $fields['task_id'] !== '') {
+                $this->rememberTaskSecrets($fields['task_id'], $body);
+            }
             [$taskId, $solution] = self::taskState($reply, null);
+            $this->rememberTaskSecrets($taskId, $body);
             if ($solution !== null) {
                 return $solution;
             }
         }
 
         // The server stopped waiting; the same task is waited for, not a new one.
-        return $this->longPoll($taskId, $end);
+        return $this->longPoll($taskId, $end, $secrets, $exactSecrets);
     }
 
-    /** GET /api/result?wait=… until the task finishes; temporary failures do not end the wait. */
-    private function longPoll(string $taskId, float $end): Solution
-    {
+    /**
+     * GET /api/result?wait=… until the task finishes; temporary failures do not end the wait.
+     *
+     * @param list<string> $secrets
+     * @param list<string> $exactSecrets
+     */
+    private function longPoll(
+        string $taskId,
+        float $end,
+        #[\SensitiveParameter] array $secrets = [],
+        #[\SensitiveParameter] array $exactSecrets = [],
+    ): Solution {
+        if ($secrets === [] && $exactSecrets === []) {
+            [$secrets, $exactSecrets] = $this->secretsForTask($taskId);
+        }
         $retry = 0;
         $lastError = null;
         while (true) {
@@ -211,7 +304,13 @@ final class Flow
             }
             // The HTTP client must not give up before the API answers.
             $wait = min(Retry::MAX_WAIT, (int) floor($remaining), (int) floor($this->httpTimeout - 5));
-            $request = new Request('GET', '/api/result', ['task_id' => $taskId, 'wait' => (string) $wait]);
+            $request = new Request(
+                'GET',
+                '/api/result',
+                ['task_id' => $taskId, 'wait' => (string) $wait],
+                secrets: $secrets,
+                exactFieldSecrets: $exactSecrets,
+            );
             $outcome = $this->http->exchange($request);
             if ($outcome instanceof Reply && $outcome->ok()) {
                 $solution = self::taskState($outcome, $taskId)[1];
@@ -241,10 +340,22 @@ final class Flow
      */
     private function poll(string $taskId, float $interval, float $end): Solution
     {
+        [$secrets, $exactSecrets] = $this->secretsForTask($taskId);
         while (true) {
             $lastError = null;
             try {
-                $reply = $this->http->call(new Request('GET', '/api/result', ['task_id' => $taskId]), safe: true, deadline: $end, taskId: $taskId);
+                $reply = $this->http->call(
+                    new Request(
+                        'GET',
+                        '/api/result',
+                        ['task_id' => $taskId],
+                        secrets: $secrets,
+                        exactFieldSecrets: $exactSecrets,
+                    ),
+                    safe: true,
+                    deadline: $end,
+                    taskId: $taskId,
+                );
                 $solution = self::taskState($reply, $taskId)[1];
                 if ($solution !== null) {
                     return $solution;
@@ -302,7 +413,8 @@ final class Flow
                 is_string($respKey) ? $respKey : null,
             )];
         }
-        $error = Errors::fields($body['error'] ?? null);
+        $redactedBody = Errors::redactArray($body, $reply->secrets, $reply->exactFieldSecrets);
+        $error = Errors::fields($redactedBody['error'] ?? null);
         $code = $error['code'] ?? null;
         $message = $error['message'] ?? null;
         if ($status === 'failed' && is_string($code)) {
@@ -310,13 +422,22 @@ final class Flow
             if ($code === 'solver_error' && is_string($message) && $message !== '') {
                 $code = $message;
             }
-            throw new TaskFailedException($taskId, $code, self::billing($body['billing'] ?? null));
+            throw new TaskFailedException(
+                $taskId,
+                Errors::redactText($code, $reply->secrets),
+                self::billing($redactedBody['billing'] ?? null, $reply->secrets),
+                Errors::akamaiFailure($error['akamai_failure'] ?? null, $reply->secrets),
+            );
         }
         throw Errors::unexpected($reply);
     }
 
-    /** Null when billing is missing or malformed; a reason that is not a string is left out. */
-    private static function billing(mixed $value): ?Billing
+    /**
+     * Null when billing is missing or malformed; a reason that is not a string is left out.
+     *
+     * @param list<string> $secrets
+     */
+    private static function billing(mixed $value, array $secrets = []): ?Billing
     {
         $billing = Errors::fields($value);
         $charged = $billing['charged'] ?? null;
@@ -325,7 +446,7 @@ final class Flow
         }
         $reason = $billing['reason'] ?? null;
 
-        return new Billing($charged, is_string($reason) ? $reason : null);
+        return new Billing($charged, is_string($reason) ? Errors::redactText($reason, $secrets) : null);
     }
 
     private function newKey(): ?string

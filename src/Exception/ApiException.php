@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SkipCap\Exception;
 
+use SkipCap\AkamaiFailure;
+
 /**
  * The API answered with an error.
  *
@@ -21,6 +23,7 @@ class ApiException extends SkipCapException
         public readonly ?string $requestId,
         public readonly mixed $body,
         public readonly ?float $retryAfter = null,
+        public readonly ?AkamaiFailure $akamaiFailure = null,
     ) {
         $text = "HTTP {$status}";
         if ($errorCode !== null && $errorCode !== '') {

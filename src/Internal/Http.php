@@ -169,21 +169,67 @@ final class Http
     }
 
     /**
-     * The API key and the login and password of the task proxy, also as they
-     * look inside JSON. Values shorter than 8 code points would match ordinary
-     * text, so they are left alone.
+     * Secret values derived from a request body so subsequent GET /api/result
+     * polling keeps redacting echoed secrets if the task fails asynchronously.
      *
-     * @return list<string>
+     * @param array<string, mixed>|null $body
+     * @return array{0: list<string>, 1: list<string>}
      */
-    private function secrets(#[\SensitiveParameter] Request $request): array
+    public function bodySecrets(#[\SensitiveParameter] ?array $body): array
     {
-        $proxy = Errors::fields(Errors::fields($request->body['options'] ?? null)['proxy'] ?? null);
+        if ($body === null) {
+            return [[], []];
+        }
+        $proxy = Errors::fields(Errors::fields($body['options'] ?? null)['proxy'] ?? null);
         $login = is_string($proxy['login'] ?? null) ? $proxy['login'] : '';
         $password = is_string($proxy['password'] ?? null) ? $proxy['password'] : '';
-        $candidates = [$this->apiKey];
+        $candidates = [];
         if ($login !== '' && $password !== '') {
             array_push($candidates, "{$login}:{$password}", $password, $login);
         }
+        if (($body['type'] ?? null) === 'akamai_web') {
+            foreach (Errors::fields($body['cookies'] ?? null) as $cookieValue) {
+                if (is_string($cookieValue) && $cookieValue !== '') {
+                    $candidates[] = $cookieValue;
+                }
+            }
+            $material = Errors::fields($body['material'] ?? null);
+            foreach (['abck', 'bmsz', 'sbsd_o', 'uuid', 'context', 'sec_cpt_cookie'] as $field) {
+                $value = $material[$field] ?? null;
+                if (is_string($value) && $value !== '') {
+                    $candidates[] = $value;
+                }
+            }
+            $challenge = Errors::fields($material['sec_cpt_challenge'] ?? null);
+            foreach (['token', 'nonce'] as $field) {
+                $value = $challenge[$field] ?? null;
+                if (is_string($value) && $value !== '') {
+                    $candidates[] = $value;
+                }
+            }
+            $overrides = $material['xhr_overrides'] ?? null;
+            if (is_array($overrides)) {
+                foreach ($overrides as $ov) {
+                    $urlContains = Errors::fields($ov)['url_contains'] ?? null;
+                    if (is_string($urlContains) && $urlContains !== '') {
+                        $candidates[] = $urlContains;
+                    }
+                }
+            }
+        }
+
+        return [
+            self::expandFreeTextSecrets($candidates),
+            array_values(array_unique($candidates)),
+        ];
+    }
+
+    /**
+     * @param list<string> $candidates
+     * @return list<string>
+     */
+    private static function expandFreeTextSecrets(#[\SensitiveParameter] array $candidates): array
+    {
         $secrets = [];
         foreach ($candidates as $secret) {
             // UTF-8 code points: every byte except the continuation bytes.
@@ -199,7 +245,31 @@ final class Http
             }
         }
 
-        return array_values(array_unique($secrets));
+        $secrets = array_values(array_unique($secrets));
+        usort($secrets, static fn (string $a, string $b): int => strlen($b) <=> strlen($a) ?: strcmp($a, $b));
+
+        return $secrets;
+    }
+
+    /**
+     * The API key and the login and password of the task proxy, also as they
+     * look inside JSON. Values shorter than 8 code points would match ordinary
+     * text, so they are left alone.
+     *
+     * @return list<string>
+     */
+    private function secrets(#[\SensitiveParameter] Request $request): array
+    {
+        [$bodySecrets] = $this->bodySecrets($request->body);
+
+        $merged = array_values(array_unique(array_merge(
+            self::expandFreeTextSecrets([$this->apiKey]),
+            $request->secrets,
+            $bodySecrets,
+        )));
+        usort($merged, static fn (string $a, string $b): int => strlen($b) <=> strlen($a) ?: strcmp($a, $b));
+
+        return $merged;
     }
 
     /**
@@ -210,17 +280,14 @@ final class Http
      */
     private function exactFieldSecrets(#[\SensitiveParameter] Request $request): array
     {
-        $proxy = Errors::fields(Errors::fields($request->body['options'] ?? null)['proxy'] ?? null);
-        $login = is_string($proxy['login'] ?? null) ? $proxy['login'] : '';
-        $password = is_string($proxy['password'] ?? null) ? $proxy['password'] : '';
-        $values = [];
-        foreach ([$this->apiKey, $password, $login] as $value) {
-            if ($value !== '') {
-                $values[] = $value;
-            }
-        }
+        [, $bodyExact] = $this->bodySecrets($request->body);
+        $values = $this->apiKey !== '' ? [$this->apiKey] : [];
 
-        return array_values(array_unique($values));
+        return array_values(array_unique(array_merge(
+            $values,
+            $request->exactFieldSecrets,
+            $bodyExact,
+        )));
     }
 
     // PSR-18 has no exception type for a timeout; the HTTP clients name it in

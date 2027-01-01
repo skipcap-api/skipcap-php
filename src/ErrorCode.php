@@ -44,6 +44,8 @@ final class ErrorCode
     public const INVALID_IDEMPOTENCY_KEY = 'invalid_idempotency_key';
     public const IDEMPOTENCY_CONFLICT = 'idempotency_conflict';
     public const INVALID_REPORT_RESULT = 'invalid_report_result';
+    public const MISSING_AKAMAI_PARAMS = 'missing_akamai_params';
+    public const UNSUPPORTED_FLOW_FAMILY = 'unsupported_flow_family';
     public const ERROR_RECAPTCHA_PARAMS = 'ERROR_RECAPTCHA_PARAMS';
     public const ERROR_TURNSTILE_PARAMS = 'ERROR_TURNSTILE_PARAMS';
 
@@ -57,6 +59,12 @@ final class ErrorCode
     public const ERROR_TURNSTILE_CHALLENGE_PARAMS_REQUIRED = 'ERROR_TURNSTILE_CHALLENGE_PARAMS_REQUIRED';
     public const TASK_NOT_COMPLETED = 'task_not_completed';
     public const REPORT_WINDOW_EXPIRED = 'report_window_expired';
+    public const AKAMAI_ERROR = 'akamai_error';
+    public const AKAMAI_CONTEXT_EXPIRED = 'akamai_context_expired';
+    public const AKAMAI_CONTEXT_INVALID = 'akamai_context_invalid';
+    public const AKAMAI_SCRIPT_UNAVAILABLE = 'akamai_script_unavailable';
+    public const RUNTIME_FAILED = 'runtime_failed';
+    public const SOLVER_DEADLINE_EXCEEDED = 'solver_deadline_exceeded';
 
     // Limits
     public const QUOTA_EXCEEDED = 'quota_exceeded';
@@ -75,6 +83,7 @@ final class ErrorCode
     public const TURNSTILE_NOT_CONFIGURED = 'turnstile_not_configured';
     public const AWS_WAF_NOT_CONFIGURED = 'aws_waf_not_configured';
     public const HCAPTCHA_NOT_CONFIGURED = 'hcaptcha_not_configured';
+    public const AKAMAI_NOT_CONFIGURED = 'akamai_not_configured';
     public const ERROR_NO_SLOT_AVAILABLE = 'ERROR_NO_SLOT_AVAILABLE';
     public const ERROR_INTERNAL_ERROR = 'ERROR_INTERNAL_ERROR';
 

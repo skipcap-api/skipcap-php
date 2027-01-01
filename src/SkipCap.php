@@ -24,7 +24,7 @@ use SkipCap\Internal\SystemClock;
  */
 final class SkipCap
 {
-    public const VERSION = '0.3.0';
+    public const VERSION = '0.4.0';
     public const DEFAULT_BASE_URL = 'https://api.skipcap.io';
 
     private readonly Flow $flow;
@@ -200,6 +200,16 @@ final class SkipCap
         return $this->solve($task, $deadline, $attempts, $idempotencyKey);
     }
 
+    /** Generate an Akamai Web challenge payload. See {@see AkamaiWebTask}. */
+    public function akamaiWeb(
+        #[\SensitiveParameter] AkamaiWebTask $task,
+        ?float $deadline = null,
+        ?int $attempts = null,
+        ?string $idempotencyKey = null,
+    ): Solution {
+        return $this->solve($task, $deadline, $attempts, $idempotencyKey);
+    }
+
     /**
      * Solve a task of any kind in one call and return its Solution.
      *
@@ -213,7 +223,13 @@ final class SkipCap
         return $this->flow->solve($task, $deadline, $attempts, $idempotencyKey);
     }
 
-    /** Create a task and return its task ID at once. */
+    /**
+     * Create a task and return its task ID at once.
+     *
+     * Remembers task-bound secrets in a bounded in-memory ring of up to 1,024
+     * recent task IDs on this client so subsequent polling and feedback calls
+     * continue to redact them on error.
+     */
     public function submit(#[\SensitiveParameter] Task $task, ?string $idempotencyKey = null): string
     {
         return $this->flow->submit($task, $idempotencyKey);
@@ -224,6 +240,8 @@ final class SkipCap
      *
      * With `$wait` (up to 60 seconds) the API answers as soon as the task
      * finishes, or after `$wait` seconds if it is still being solved.
+     * Errors redact secrets from the API key and up to 1,024 recent task IDs
+     * tracked by this client.
      */
     public function result(string $taskId, int $wait = 0): ?Solution
     {
@@ -236,6 +254,8 @@ final class SkipCap
      * Without `$interval` the API answers as soon as the task finishes; the
      * deadline is 300 s. With `$interval` the client asks every `$interval`
      * seconds instead; the deadline is 180 s.
+     * Errors redact secrets from the API key and up to 1,024 recent task IDs
+     * tracked by this client.
      */
     public function wait(string $taskId, ?float $interval = null, ?float $deadline = null): Solution
     {
@@ -247,6 +267,8 @@ final class SkipCap
      *
      * Send it within 5 minutes after the task is solved; a new report replaces
      * the previous one. The client never sends a report by itself.
+     * Errors redact secrets from the API key and up to 1,024 recent task IDs
+     * tracked by this client.
      *
      * @param 'good'|'bad' $result
      */
