@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+Security and reliability fixes for the default HTTP client.
+
+- Configure default PSR-18 HTTP clients (Guzzle / Symfony HttpClient) to disable HTTP redirects (`allow_redirects => false` / `max_redirects => 0`) and apply explicit connect (`5.0s`) and request (`$httpTimeout`) timeouts when no custom client is injected.
+- Reject 3xx redirect responses immediately without retrying, including when a PSR-18 client surfaces a 3xx status via an exception or mid-stream read error.
+
 ## 0.4.0
 
 Akamai Web support.

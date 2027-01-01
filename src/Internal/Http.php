@@ -92,12 +92,12 @@ final class Http
             // Some clients throw once the status has come, the answer attached or
             // only its status in the handler context (body cut off, timeout).
             $attached = method_exists($error, 'getResponse') ? $error->getResponse() : null;
-            if ($attached instanceof ResponseInterface && self::finalWithoutBody($attached->getStatusCode())) {
+            if ($attached instanceof ResponseInterface && self::finalWithoutBodyOrRedirect($attached->getStatusCode())) {
                 $response = $attached;
             } else {
                 $context = method_exists($error, 'getHandlerContext') ? $error->getHandlerContext() : null;
                 $status = is_array($context) ? ($context['http_code'] ?? null) : null;
-                if (!is_int($status) || !self::finalWithoutBody($status)) {
+                if (!is_int($status) || !self::finalWithoutBodyOrRedirect($status)) {
                     return new Failure(self::isTimeout($error), $error::class);
                 }
                 return new Reply($status, '', null, null, $this->secrets($request));
@@ -111,7 +111,7 @@ final class Http
             }
             $content = $stream->getContents();
         } catch (\RuntimeException $error) {
-            if (!self::finalWithoutBody($response->getStatusCode())) {
+            if (!self::finalWithoutBodyOrRedirect($response->getStatusCode())) {
                 return new Failure(self::isTimeout($error), $error::class);
             }
             $content = '';
@@ -129,11 +129,17 @@ final class Http
     /**
      * A 402 or 429 is acted on by its status even without its body: a repeat
      * after a 402 could become a paid task once money is there, and one inside
-     * the limit window only meets the same limit.
+     * the limit window only meets the same limit. A 3xx redirect is never
+     * followed and must fail immediately instead of retrying as a connection error.
      */
     private static function finalWithoutBody(int $status): bool
     {
         return $status === 402 || $status === 429;
+    }
+
+    private static function finalWithoutBodyOrRedirect(int $status): bool
+    {
+        return self::finalWithoutBody($status) || ($status >= 300 && $status < 400);
     }
 
     /** Sleeps `$pause` seconds, or throws when there is no pause or it does not fit the deadline. */

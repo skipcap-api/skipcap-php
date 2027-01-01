@@ -24,7 +24,7 @@ use SkipCap\Internal\SystemClock;
  */
 final class SkipCap
 {
-    public const VERSION = '0.4.0';
+    public const VERSION = '0.4.1';
     public const DEFAULT_BASE_URL = 'https://api.skipcap.io';
 
     private readonly Flow $flow;
@@ -67,7 +67,7 @@ final class SkipCap
         Duration::check($httpTimeout, 'httpTimeout', min: 10.0);
         $resolvedBaseUrl = self::checkBaseUrl(self::option($baseUrl, 'SKIPCAP_BASE_URL') ?? self::DEFAULT_BASE_URL);
         $http = new Http(
-            $httpClient ?? Psr18ClientDiscovery::find(),
+            $httpClient ?? self::defaultHttpClient($httpTimeout),
             $requestFactory ?? Psr17FactoryDiscovery::findRequestFactory(),
             $streamFactory ?? Psr17FactoryDiscovery::findStreamFactory(),
             $apiKey,
@@ -292,6 +292,34 @@ final class SkipCap
     public function __debugInfo(): array
     {
         return [];
+    }
+
+    private static function defaultHttpClient(float $httpTimeout): ClientInterface
+    {
+        $discovered = Psr18ClientDiscovery::find();
+        if ($discovered::class === \GuzzleHttp\Client::class) {
+            return new \GuzzleHttp\Client([
+                'allow_redirects' => false,
+                'connect_timeout' => 5.0,
+                'timeout' => $httpTimeout,
+                'http_errors' => false,
+            ]);
+        }
+        $symfonyPsr18 = 'Symfony\\Component\\HttpClient\\Psr18Client';
+        $symfonyFactory = 'Symfony\\Component\\HttpClient\\HttpClient';
+        if ($discovered::class === $symfonyPsr18 && class_exists($symfonyPsr18) && class_exists($symfonyFactory)) {
+            /** @var object $symfonyClient */
+            $symfonyClient = $symfonyFactory::create([
+                'max_redirects' => 0,
+                'timeout' => $httpTimeout,
+            ]);
+            $client = new $symfonyPsr18($symfonyClient);
+            if ($client instanceof ClientInterface) {
+                return $client;
+            }
+        }
+
+        return $discovered;
     }
 
     private static function checkBaseUrl(string $baseUrl): string
